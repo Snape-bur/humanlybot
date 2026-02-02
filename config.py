@@ -1,0 +1,5 @@
+USE_OPENAI = False   # turn TRUE later
+BOT_NAME = "HumanlyBot"
+
+DAILY_FREE_LIMIT = 5
+MAX_TEXT_LENGTH = 1500
