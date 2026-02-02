@@ -1,4 +1,6 @@
 import os
+import sys
+import logging
 from telegram import Update
 from telegram.ext import (
     ApplicationBuilder,
@@ -13,10 +15,28 @@ from limits import can_use
 from humanizer import humanize
 from config import USE_OPENAI, BOT_NAME, MAX_TEXT_LENGTH
 
+# --------------------------------------------------
+# Environment & Logging Setup
+# --------------------------------------------------
+
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 
+if not BOT_TOKEN:
+    raise RuntimeError("❌ BOT_TOKEN is not set in environment variables")
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+    stream=sys.stdout,
+)
+
+logger = logging.getLogger(__name__)
+
+# --------------------------------------------------
+# Command Handlers
+# --------------------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
@@ -39,10 +59,10 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def usage(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # ⚠️ Do NOT consume quota
+    # ⚠️ Does NOT consume quota
     from limits import _user_usage
-    user_id = update.effective_user.id
 
+    user_id = update.effective_user.id
     data = _user_usage.get(user_id)
     remaining = 5 if not data else max(0, 5 - data["count"])
 
@@ -58,12 +78,15 @@ async def about(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Built with ❤️"
     )
 
+# --------------------------------------------------
+# Message Handler
+# --------------------------------------------------
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     text = update.message.text
 
-    if not text.strip():
+    if not text or not text.strip():
         await update.message.reply_text("Please send some text 🙂")
         return
 
@@ -78,8 +101,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # Avoid logging full user text in production
-    print(f"[USER {user_id}] message processed")
+    logger.info("Processed message from user %s", user_id)
 
     result = humanize(text)
 
@@ -88,6 +110,19 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"📩 Remaining today: {remaining}"
     )
 
+# --------------------------------------------------
+# Global Error Handler (CRITICAL)
+# --------------------------------------------------
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    logger.error(
+        "Exception while handling an update:",
+        exc_info=context.error
+    )
+
+# --------------------------------------------------
+# App Entry Point
+# --------------------------------------------------
 
 def main():
     app = ApplicationBuilder().token(BOT_TOKEN).build()
@@ -98,8 +133,10 @@ def main():
     app.add_handler(CommandHandler("about", about))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
-    print("🤖 HumanlyBot is running...")
-    app.run_polling()
+    app.add_error_handler(error_handler)
+
+    logger.info("🤖 HumanlyBot started successfully")
+    app.run_polling(close_loop=False)
 
 
 if __name__ == "__main__":
